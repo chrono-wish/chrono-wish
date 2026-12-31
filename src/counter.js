@@ -30,6 +30,15 @@ export async function countVote(db, code, { wants, first, cross, look }, country
   }
 }
 
+/** Marks an attempt as used. Returns false if it already was, so one bot check cannot serve many accounts. */
+export async function useAttempt(db, { state, expires }) {
+  const [, added] = await db.batch([
+    db.prepare('DELETE FROM attempts WHERE expires < ?').bind(Date.now()),
+    db.prepare('INSERT INTO attempts (state, expires) VALUES (?, ?) ON CONFLICT (state) DO NOTHING').bind(state, expires),
+  ]);
+  return added.meta.changes === 1;
+}
+
 export async function logBlocked(db, kind) {
   await db.prepare('INSERT INTO blocked (kind, n) VALUES (?, 1) ON CONFLICT (kind) DO UPDATE SET n = n + 1').bind(kind).run();
 }

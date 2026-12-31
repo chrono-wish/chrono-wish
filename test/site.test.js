@@ -12,6 +12,7 @@ import www from '../www/index.js';
 
 const CLIENT = 'test-client';
 const SITE = 'https://chronowish.test';
+const LIMIT = 150; // attempts per minute in these tests
 let mf, db, outgoing, trick;
 
 async function internet(request) {
@@ -34,7 +35,7 @@ before(async () => {
   mf = new Miniflare(convertV4MiniflareOptions({
     modules: true, script: outputFiles[0].text, compatibilityDate: '2026-12-01',
     d1Databases: ['DB'], outboundService: internet, cf: { country: 'MX' },
-    ratelimits: { VOTE_LIMIT: { namespace_id: '1', simple: { limit: 1000, period: 60 } }, LOG_LIMIT: { namespace_id: '2', simple: { limit: 1000, period: 60 } } },
+    ratelimits: { VOTE_LIMIT: { namespace_id: '1', simple: { limit: LIMIT, period: 60 } }, LOG_LIMIT: { namespace_id: '2', simple: { limit: 1000, period: 60 } } },
     bindings: { GOOGLE_CLIENT_ID: CLIENT, GOOGLE_CLIENT_SECRET: 'secret', TURNSTILE_SITE_KEY: 'public', TURNSTILE_SECRET_KEY: 'secret', VOTE_HMAC_KEY: 'test-key-'.repeat(4) },
     serviceBindings: { ASSETS: () => new Response('page') },
   }));
@@ -46,7 +47,7 @@ after(() => mf?.dispose());
 beforeEach(async () => {
   outgoing = [];
   trick = {};
-  for (const t of ['set_aside', 'votes', 'totals', 'days', 'voted', 'blocked']) await db.prepare(`DELETE FROM ${t}`).run();
+  for (const t of ['set_aside', 'votes', 'totals', 'days', 'voted', 'blocked', 'attempts']) await db.prepare(`DELETE FROM ${t}`).run();
 });
 
 const request = (path, options = {}) => mf.dispatchFetch(SITE + path, { redirect: 'manual', ...options });
@@ -96,6 +97,41 @@ test('twenty simultaneous attempts with one account add a single vote', async ()
 test('different accounts add up separately', async () => {
   for (const c of ['ana', 'beto', 'carla']) assert.equal(outcome(await vote(c)), 'ok');
   assert.equal(await total(), 3);
+});
+
+test('one bot check cannot be reused with several accounts', async () => {
+  const r = await start();
+  const outcomes = (await Promise.all(['ana', 'beto', 'carla'].map((c) => returnFromGoogle(r, c)))).map(outcome);
+  assert.deepEqual(outcomes.sort(), ['error', 'error', 'ok']);
+  assert.equal(outcome(await returnFromGoogle(r, 'dora')), 'error');
+  assert.deepEqual([await total(), outgoing.filter((o) => o.url.includes('oauth2')).length], [1, 1]);
+});
+
+test('used attempts are deleted once they expire', async () => {
+  await db.prepare("INSERT INTO attempts VALUES ('old', 1)").run();
+  await vote('ana');
+  assert.deepEqual([await count('attempts'), await db.prepare("SELECT 1 FROM attempts WHERE state = 'old'").first()], [1, null]);
+});
+
+test('changing the address inside one IPv6 connection does not avoid the limit', async () => {
+  const send = (address) => request('/api/vote', { method: 'POST', body: form().toString(), headers: { Origin: SITE, 'CF-Connecting-IP': address, 'Content-Type': 'application/x-www-form-urlencoded' } });
+  // The limit restarts every minute: do not begin right before that.
+  const left = 60000 - (Date.now() % 60000);
+  if (left < 8000) await new Promise((r) => setTimeout(r, left));
+  const outcomes = [];
+  for (let i = 1; i <= LIMIT + 1; i++) outcomes.push(outcome(await send(i % 2 ? `2001:db8:0:1::${i.toString(16)}` : `2001:0db8:0:1:a:b:c:${i.toString(16)}`)));
+  assert.equal(outcomes.at(-1), 'fast');
+  assert.ok(!outcomes.slice(0, -1).includes('fast'));
+  assert.notEqual(outcome(await send('2001:db8:0:2::1')), 'fast');
+});
+
+test('a form that is too big is rejected even if it hides its size', async () => {
+  const big = `${form()}&x=${'a'.repeat(20000)}`;
+  const headers = { Origin: SITE, 'Content-Type': 'application/x-www-form-urlencoded' };
+  assert.equal((await request('/api/vote', { method: 'POST', body: big, headers })).status, 413);
+  const body = new ReadableStream({ start(c) { c.enqueue(new TextEncoder().encode(big)); c.close(); } });
+  assert.equal((await request('/api/vote', { method: 'POST', body, headers, duplex: 'half' })).status, 413);
+  assert.equal((await request('/api/vote', { method: 'POST', headers })).status, 400);
 });
 
 test('a bot never reaches Google', async () => {
@@ -156,7 +192,7 @@ test('Google is only asked for the identifier', async () => {
 test('the account, the IP and the link between account and vote are not stored', async () => {
   await vote('account-secret-123');
   const everything = {};
-  for (const t of ['voted', 'votes', 'totals', 'days', 'blocked', 'set_aside']) everything[t] = (await db.prepare(`SELECT * FROM ${t}`).all()).results;
+  for (const t of ['voted', 'votes', 'totals', 'days', 'blocked', 'set_aside', 'attempts']) everything[t] = (await db.prepare(`SELECT * FROM ${t}`).all()).results;
   assert.doesNotMatch(JSON.stringify(everything), /account-secret-123|\d+\.\d+\.\d+\.\d+/);
   assert.deepEqual(Object.keys(everything.voted[0]), ['code']);
   assert.ok(!('code' in everything.votes[0]));
@@ -192,6 +228,7 @@ test('the home page picks the browser language', async () => {
   for (const [accepts, goes] of [['ja-JP,en;q=0.5', '/ja/'], ['es-MX', '/es/'], ['fr', '/en/']]) {
     assert.equal((await request('/', { headers: { 'Accept-Language': accepts } })).headers.get('Location'), goes);
   }
+  assert.equal((await request('/', { method: 'HEAD' })).status, 302);
 });
 
 test('the three languages have the same texts', () => {

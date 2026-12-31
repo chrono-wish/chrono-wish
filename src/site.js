@@ -1,11 +1,12 @@
 import { readChoice } from './choice.js';
-import { logBlocked, countVote, readResults } from './counter.js';
+import { countVote, logBlocked, readResults, useAttempt } from './counter.js';
 import { accountCode, sign, random, verifySignature } from './crypto.js';
 import { isHuman } from './antibot.js';
 
 const COOKIE = 'cw_vote';
 const LIFETIME = 600; // seconds to finish voting
 const CACHE = 60; // seconds that results are reused
+const MAX_FORM = 8192; // bytes; a real vote takes less than half
 
 const json = (data, status = 200) =>
   Response.json(data, { status, headers: { 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' } });
@@ -32,7 +33,26 @@ function preferredLanguage(request) {
  * Slows down bursts. The IP is used on the spot as the limit's label and is not stored.
  * The limit is generous because many people can share one IP.
  */
-const ip = (request) => request.headers.get('CF-Connecting-IP') || 'local';
+function ip(request) {
+  const address = request.headers.get('CF-Connecting-IP') || 'local';
+  if (!address.includes(':')) return address;
+  // One IPv6 connection owns a huge range of addresses (a /64): all of them share the same limit.
+  const [head, tail] = address.split('::').map((part) => part.split(':').filter(Boolean));
+  const groups = tail ? [...head, ...Array(Math.max(0, 8 - head.length - tail.length)).fill('0'), ...tail] : head;
+  return groups.slice(0, 4).map((g) => parseInt(g, 16).toString(16)).join(':');
+}
+
+/** Reads the form while counting its bytes, because the declared size can be missing. Returns null if it is too big. */
+async function readForm(request) {
+  const parts = [];
+  let size = 0;
+  for await (const part of request.body ?? []) {
+    size += part.length;
+    if (size > MAX_FORM) return null;
+    parts.push(part);
+  }
+  return new Response(new Blob(parts), { headers: { 'Content-Type': request.headers.get('Content-Type') || '' } }).formData().catch(() => new FormData());
+}
 
 async function reject(request, env, ctx, kind) {
   // Logging rejections is limited too, so an attack cannot exhaust the database.
@@ -44,10 +64,9 @@ async function reject(request, env, ctx, kind) {
 /** Step 1: receives the choice, checks it is not a bot and sends the person to Google. */
 async function start(request, env, ctx, url, signIn) {
   if (request.headers.get('Origin') !== url.origin) return json({ error: 'origin' }, 403);
-  if (Number(request.headers.get('Content-Length') || 0) > 8192) return json({ error: 'size' }, 413);
-
-  const data = await request.formData().catch(() => null);
-  const choice = data && readChoice(data);
+  const data = await readForm(request);
+  if (!data) return json({ error: 'size' }, 413);
+  const choice = readChoice(data);
   if (!choice) return json({ error: 'choice' }, 400);
 
   if (!(await env.VOTE_LIMIT.limit({ key: ip(request) })).success) {
@@ -80,6 +99,9 @@ async function finish(request, env, ctx, url, signIn) {
   }
   if (url.searchParams.has('error')) return back(url, attempt.lang, 'cancelled');
 
+  // Before asking Google: each attempt, and so each bot check, works only once.
+  if (!(await useAttempt(env.DB, attempt))) return back(url, attempt.lang, 'error');
+
   const account = await signIn.identify(env, url, attempt);
   if (!account) return back(url, attempt.lang, 'error');
 
@@ -110,7 +132,7 @@ export function createSite(signIn) {
       const url = new URL(request.url);
       const route = `${request.method} ${url.pathname}`;
       try {
-        if (route === 'GET /') {
+        if (route === 'GET /' || route === 'HEAD /') {
           return new Response(null, { status: 302, headers: { Location: `/${preferredLanguage(request)}/`, Vary: 'Accept-Language', 'Cache-Control': 'no-store' } });
         }
         if (route === 'GET /api/results') return await results(env, ctx, url);

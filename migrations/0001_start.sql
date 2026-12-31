@@ -1,4 +1,4 @@
--- Everything the site stores is in these six tables.
+-- Everything the site stores is in these tables.
 -- None of them holds names, emails, IP addresses or any link between an account and its vote.
 
 -- Irreversible codes of the accounts that already voted. No date, and sorted by the

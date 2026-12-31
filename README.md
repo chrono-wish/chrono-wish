@@ -10,8 +10,8 @@ This repository is here so anyone can check how votes are counted and what is st
 
 - One Google account, one vote. The site only asks for the account's identifier, never a name or email ([`src/google.js`](src/google.js)).
 - That identifier becomes an irreversible code whose only use is to avoid counting the same account twice ([`src/crypto.js`](src/crypto.js)). It is not stored next to what the person chose.
-- A bot check is verified on the server before a vote is accepted ([`src/antibot.js`](src/antibot.js)).
-- Everything that is stored fits in six tables, with no personal data ([`migrations/`](migrations/)).
+- A bot check is verified on the server before a vote is accepted, and each check is good for one attempt only ([`src/antibot.js`](src/antibot.js)).
+- Everything that is stored fits in seven tables, with no personal data ([`migrations/`](migrations/)).
 - Rejected attempts and votes set aside as suspicious are counted and shown on the site.
 
 **Known limits:** the site counts accounts, not people, so someone with several Google accounts could vote more than once. And this code shows how votes are counted, but it cannot prove on its own which version is deployed.
