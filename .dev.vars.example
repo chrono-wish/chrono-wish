@@ -1,0 +1,14 @@
+# Copy this file as .dev.vars and fill in the values on your computer.
+# .dev.vars is ignored by git. On the published site these values are stored
+# as Cloudflare secrets and never pass through this repository.
+
+# Use the public test keys that always pass:
+# https://developers.cloudflare.com/turnstile/troubleshooting/testing/
+TURNSTILE_SITE_KEY=
+TURNSTILE_SECRET_KEY=
+
+# Any text of 32 characters or more.
+VOTE_HMAC_KEY=
+
+# Not needed locally: test accounts are used instead.
+GOOGLE_CLIENT_SECRET=

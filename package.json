@@ -1,0 +1,23 @@
+{
+  "name": "chrono-wish",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "license": "MIT",
+  "description": "A fan-made counter of how many people want Chrono Trigger to return.",
+  "scripts": {
+    "build": "node build.js",
+    "db": "wrangler d1 migrations apply DB --local",
+    "dev": "npm run build && npm run db && wrangler dev dev/index.js --port 8787",
+    "test": "npm run build && node --test",
+    "waves": "node scripts/waves.js"
+  },
+  "devDependencies": {
+    "@fontsource/dotgothic16": "^6.0.1",
+    "@fontsource/jersey-15": "^6.0.1",
+    "@fontsource/zen-kaku-gothic-new": "^6.0.1",
+    "esbuild": "^0.28.2",
+    "miniflare": "^5.20261217.1",
+    "wrangler": "^4.177.0"
+  }
+}

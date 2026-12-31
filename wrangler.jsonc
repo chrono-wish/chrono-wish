@@ -1,0 +1,34 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "chrono-wish",
+  "main": "src/index.js",
+  "compatibility_date": "2026-12-01",
+  // The site only answers on its own domain, not on the account's workers.dev addresses.
+  "routes": [{ "pattern": "chronowish.com", "custom_domain": true }],
+  "workers_dev": false,
+  "preview_urls": false,
+  // Without this, the local server would pretend to be the real domain.
+  "dev": { "host": "localhost:8787" },
+  // No visit logs: the site does not record who comes in.
+  "observability": { "enabled": false },
+  "assets": {
+    "directory": "dist",
+    "binding": "ASSETS",
+    "html_handling": "auto-trailing-slash",
+    "not_found_handling": "404-page",
+    "run_worker_first": ["/", "/api/*", "/test/*"]
+  },
+  "d1_databases": [
+    // The identifier is not a key. The second one is just each computer's test database.
+    { "binding": "DB", "database_name": "chrono-wish", "database_id": "31ebaab8-addd-4cbf-bf69-9dcde3d0028f", "preview_database_id": "00000000-0000-0000-0000-000000000000" }
+  ],
+  "ratelimits": [
+    { "name": "VOTE_LIMIT", "namespace_id": "1001", "simple": { "limit": 30, "period": 60 } },
+    { "name": "LOG_LIMIT", "namespace_id": "1002", "simple": { "limit": 10, "period": 60 } }
+  ],
+  // Public values. Private keys are stored as secrets; see .dev.vars.example
+  "vars": {
+    "GOOGLE_CLIENT_ID": "554701497791-cu1jl4b5n5r68ek5fahsqugtucs78roe.apps.googleusercontent.com",
+    "TURNSTILE_SITE_KEY": "0x4AAAAAAHKEd1Na6KEYOnoj"
+  }
+}

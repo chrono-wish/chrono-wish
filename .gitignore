@@ -1,0 +1,26 @@
+# Keys and private settings: never uploaded
+.env*
+.dev.vars*
+!.env.example
+!.dev.vars.example
+*.pem
+*.key
+*.p12
+credentials*.json
+client_secret*.json
+
+# Local copies of the database and Cloudflare state
+.wrangler/
+*.sqlite*
+*.db
+
+# Generated files or files specific to each computer
+node_modules/
+dist/
+__pycache__/
+*.log
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+.claude/
